@@ -1,98 +1,128 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useState } from 'react';
+import { ScrollView, View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+const API = process.env.EXPO_PUBLIC_API_URL + '/evenements';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+type Evenement = { id: string; titre: string; places: number };
+
+export default function Accueil() {
+  const [liste, setListe] = useState<Evenement[]>([]);
+  const [titre, setTitre] = useState('');
+  const [places, setPlaces] = useState('');
+  const [erreur, setErreur] = useState('');
+  const [message, setMessage] = useState('');
+  const [chargement, setChargement] = useState(true);
+  async function charger() {
+    setChargement(true);
+    setErreur('');
+    try {
+      const reponse = await fetch(API);
+      if (!reponse.ok) throw new Error('Erreur HTTP ' + reponse.status);
+      setListe(await reponse.json());
+    } catch (e: any) {
+      setErreur(e.message);
+    }
+    setChargement(false);
   }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
+
+  useEffect(() => {
+    charger();
+  }, []);
+  async function envoyer(url: string, methode: string, corps?: object) {
+    setMessage('');
+    try {
+      const reponse = await fetch(url, {
+        method: methode,
+        headers: { 'Content-Type': 'application/json' },
+        body: corps ? JSON.stringify(corps) : undefined,
+      });
+      if (!reponse.ok) throw new Error('Erreur HTTP ' + reponse.status);
+      await charger();
+      return true;
+    } catch (e: any) {
+      setMessage(e.message);
+      return false;
+    }
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+  async function ajouter() {
+    const nombre = Number(places);
+    if (titre.trim() === '' || places.trim() === '' || !Number.isInteger(nombre)
+        || nombre < 0 || nombre > 1000) {
+      setMessage('Saisir un titre et 0 à 1000 places.');
+      return;
+    }
+    const reussi = await envoyer(API, 'POST', { titre: titre.trim(), places: nombre });
+    if (reussi) {
+      setTitre('');
+      setPlaces('');
+    }
+  }
+
+  let total = 0;
+  for (const e of liste) {
+    total = total + e.places;
+  }
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
+      <Text style={styles.titre}>Événements du campus</Text>
+
+      <TextInput style={styles.champ} placeholder="Titre" value={titre} onChangeText={setTitre} />
+      <TextInput style={styles.champ} placeholder="Places" value={places}
+        onChangeText={setPlaces} keyboardType="number-pad" />
+
+      <Pressable style={styles.bouton} onPress={ajouter}>
+        <Text style={styles.texteBouton}>Ajouter</Text>
+      </Pressable>
+      {message !== '' && <Text style={styles.erreur}>{message}</Text>}
+
+      <Pressable style={styles.bouton} onPress={charger}>
+        <Text style={styles.texteBouton}>Actualiser</Text>
+      </Pressable>
+
+      {chargement ? (
+        <Text>Chargement...</Text>
+      ) : erreur !== '' ? (
+        <Text style={styles.erreur}>{erreur}</Text>
+      ) : (
+        <View>
+          <Text>{liste.length} événements – {total} places</Text>
+          {liste.length === 0 && <Text>Aucun événement</Text>}
+
+          {liste.map((e) => (
+            <View key={e.id} style={styles.carte}>
+              <Text style={styles.nom}>{e.titre}</Text>
+              <Text>{e.places} places – {e.places === 0 ? 'Complet' : 'Ouvert'}</Text>
+
+              <View style={styles.ligne}>
+                <Pressable
+                  style={[styles.bouton, e.places === 0 && styles.desactive]}
+                  disabled={e.places === 0}
+                  onPress={() => envoyer(API + '/' + e.id, 'PATCH', { places: e.places - 1 })}>
+                  <Text style={styles.texteBouton}>Réserver 1</Text>
+                </Pressable>
+
+                <Pressable style={styles.bouton}
+                  onPress={() => envoyer(API + '/' + e.id, 'DELETE')}>
+                  <Text style={styles.texteBouton}>Supprimer</Text>
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+    </ScrollView>
   );
 }
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+  page: { flex: 1, padding: 16, backgroundColor: '#f2f7fd' },
+  titre: { fontSize: 21, fontWeight: 'bold', color: '#00235c', marginBottom: 8 },
+  champ: { backgroundColor: 'white', borderWidth: 1, borderColor: '#b5c5de', borderRadius: 8, padding: 10, marginBottom: 8 },
+  bouton: { backgroundColor: '#003796', borderRadius: 8, padding: 10, marginVertical: 4 },
+  texteBouton: { color: 'white', fontWeight: 'bold', textAlign: 'center' },
+  desactive: { opacity: 0.45 },
+  erreur: { color: '#a52020' },
+  carte: { backgroundColor: 'white', borderRadius: 10, padding: 12, marginTop: 8 },
+  nom: { fontWeight: 'bold', fontSize: 16 },
+  ligne: { flexDirection: 'row', gap: 8 },
 });
